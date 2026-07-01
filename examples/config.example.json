@@ -1,0 +1,21 @@
+{
+  "title": "Retry logic parity: Python vs JS SDK",
+  "instructions": "Focus on retry/backoff behavior, max attempts, which status codes are retried, and how errors are surfaced to callers.",
+  "model": "claude-opus-4-8",
+  "left": {
+    "label": "python-sdk",
+    "type": "local",
+    "path": "/Users/you/repos/python-sdk",
+    "ref": "main",
+    "subdir": "src/mysdk/_transport",
+    "include": ["**/retry*.py", "**/errors.py"]
+  },
+  "right": {
+    "label": "js-sdk",
+    "type": "remote",
+    "repo": "myorg/js-sdk",
+    "ref": "develop",
+    "subdir": "src/transport",
+    "include": ["**/retry*.ts", "**/errors.ts"]
+  }
+}

@@ -1,0 +1,5 @@
+node_modules/
+codecompare-report.html
+*.report.html
+report.html
+report.json

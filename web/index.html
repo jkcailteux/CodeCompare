@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeCompare</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; background: #0f1115; color: #e6e6e6; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 32px 24px 64px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: #9aa4b2; margin: 0 0 24px; font-size: 13px; }
+  h3 { margin: 0 0 12px; font-size: 15px; }
+  label { display: block; font-size: 12px; color: #9aa4b2; margin: 10px 0 4px; }
+  select, input[type=text], textarea {
+    width: 100%; background: #0f1115; color: #e6e6e6; border: 1px solid #2c3442;
+    border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  }
+  select:focus, input:focus, textarea:focus { outline: none; border-color: #4a7dbd; }
+  textarea { resize: vertical; min-height: 72px; }
+  .card { background: #171a21; border: 1px solid #262c38; border-radius: 10px; padding: 16px 18px; }
+  .sides { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+  .side { flex: 1 1 420px; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; }
+  .tree { border: 1px solid #262c38; border-radius: 8px; background: #0f1115; max-height: 300px; overflow: auto; padding: 6px 8px; margin-top: 4px; font-size: 13px; }
+  .tree:empty::before { content: "pick a repo + branch to load files"; color: #5b6472; font-size: 12px; }
+  .tree details { margin-left: 14px; }
+  .tree > details { margin-left: 0; }
+  .tree summary { cursor: pointer; list-style: none; }
+  .tree summary::before { content: "▸ "; color: #5b6472; }
+  .tree details[open] > summary::before { content: "▾ "; }
+  .tree .file { display: block; margin-left: 28px; white-space: nowrap; }
+  .tree .file input, .tree summary input { margin-right: 6px; vertical-align: -2px; }
+  .tree .dirname { color: #b7c0cc; }
+  .tree .file.hidden, .tree details.hidden { display: none; }
+  .muted { color: #9aa4b2; font-size: 12px; }
+  .count { color: #7fd1ff; font-size: 12px; margin-top: 6px; }
+  .focus-card { margin-bottom: 16px; }
+  button.primary {
+    background: #1e5db0; color: #fff; border: 0; border-radius: 8px;
+    padding: 10px 22px; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button.primary:hover { background: #2a6fc9; }
+  button.primary:disabled { background: #2a2f3a; color: #6b7482; cursor: default; }
+  button.small {
+    background: #232a36; color: #b7c0cc; border: 1px solid #2c3442; border-radius: 6px;
+    padding: 4px 10px; font-size: 12px; cursor: pointer; margin-right: 6px;
+  }
+  button.small:hover { background: #2c3442; }
+  .actions { display: flex; align-items: center; gap: 16px; margin: 8px 0 20px; }
+  .progress { display: none; align-items: center; gap: 10px; color: #b7c0cc; font-size: 14px; }
+  .progress.on { display: flex; }
+  .spinner { width: 18px; height: 18px; border: 3px solid #2c3442; border-top-color: #4a9eff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .error { display: none; background: #3a1717; color: #ff9d9d; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; white-space: pre-wrap; }
+  .error.on { display: block; }
+  #result { display: none; }
+  #result.on { display: block; }
+  #result iframe { width: 100%; height: 75vh; border: 1px solid #262c38; border-radius: 10px; background: #0f1115; }
+  .result-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .result-bar .spacer { flex: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>CodeCompare</h1>
+  <p class="sub">Compare the same feature across two local repos and get a divergence report.</p>
+
+  <div class="sides">
+    <div class="card side" id="side-left"><h3>LEFT repo</h3></div>
+    <div class="card side" id="side-right"><h3>RIGHT repo</h3></div>
+  </div>
+
+  <div class="card focus-card">
+    <h3>Comparison</h3>
+    <label>Report title</label>
+    <input type="text" id="title" placeholder="e.g. Retry behavior: python-sdk vs js-sdk">
+    <label>Describe the feature to compare</label>
+    <textarea id="focus" placeholder="e.g. retry/backoff behavior and error mapping — what should the analysis focus on?"></textarea>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="analyze">Analyze</button>
+    <div class="progress" id="progress"><div class="spinner"></div><span id="phase"></span></div>
+  </div>
+
+  <div class="error" id="error"></div>
+
+  <div id="result">
+    <div class="result-bar">
+      <h3 style="margin:0">Report</h3>
+      <div class="spacer"></div>
+      <button class="small" id="open-tab">Open in new tab</button>
+      <button class="small" id="download">Download HTML</button>
+    </div>
+    <iframe id="report-frame"></iframe>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+const $ = (sel, el) => (el || document).querySelector(sel);
+
+async function api(path, params) {
+  const url = path + '?' + new URLSearchParams(params);
+  const res = await fetch(url);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+// ---- Side panel ----
+
+function makeSide(rootEl) {
+  rootEl.insertAdjacentHTML('beforeend', `
+    <label>Repository</label>
+    <select class="repo"><option value="">— scanning… —</option></select>
+    <label>…or manual repo path</label>
+    <input type="text" class="manual" placeholder="/absolute/path/to/repo" spellcheck="false">
+    <label>Branch</label>
+    <select class="branch" disabled><option value="">—</option></select>
+    <label>Files to compare <span class="muted">(none checked = all text files, size-capped)</span></label>
+    <div class="row">
+      <div><input type="text" class="filter" placeholder="filter tree…"></div>
+      <div><input type="text" class="globs" placeholder="extra globs, comma-sep: **/retry*.py" spellcheck="false"></div>
+    </div>
+    <div class="tree"></div>
+    <div class="count"></div>
+  `);
+
+  const el = {
+    repo: $('.repo', rootEl), manual: $('.manual', rootEl), branch: $('.branch', rootEl),
+    filter: $('.filter', rootEl), globs: $('.globs', rootEl),
+    tree: $('.tree', rootEl), count: $('.count', rootEl),
+  };
+  const state = { path: '', ref: '', files: [] };
+
+  function currentPath() { return el.manual.value.trim() || el.repo.value; }
+
+  async function loadBranches() {
+    state.path = currentPath();
+    el.branch.innerHTML = '<option value="">—</option>';
+    el.branch.disabled = true;
+    el.tree.innerHTML = '';
+    updateCount();
+    if (!state.path) return;
+    try {
+      const { current, branches } = await api('/api/branches', { path: state.path });
+      el.branch.innerHTML = branches.map(b =>
+        `<option value="${b}"${b === current ? ' selected' : ''}>${b}</option>`).join('');
+      el.branch.disabled = false;
+      await loadFiles();
+    } catch (e) {
+      el.branch.innerHTML = `<option value="">${e.message}</option>`;
+    }
+  }
+
+  async function loadFiles() {
+    state.ref = el.branch.value || 'HEAD';
+    el.tree.innerHTML = '';
+    updateCount();
+    if (!state.path) return;
+    try {
+      const { files } = await api('/api/files', { path: state.path, ref: state.ref });
+      state.files = files;
+      renderTree(files);
+    } catch (e) {
+      el.tree.textContent = e.message;
+    }
+    updateCount();
+  }
+
+  // Build a nested {dirs, files} tree from flat paths and render it.
+  function renderTree(paths) {
+    const root = { dirs: new Map(), files: [] };
+    for (const p of paths) {
+      const parts = p.split('/');
+      let node = root;
+      for (const part of parts.slice(0, -1)) {
+        if (!node.dirs.has(part)) node.dirs.set(part, { dirs: new Map(), files: [] });
+        node = node.dirs.get(part);
+      }
+      node.files.push({ name: parts[parts.length - 1], path: p });
+    }
+    el.tree.innerHTML = render(root);
+
+    function render(node) {
+      let out = '';
+      for (const [name, child] of [...node.dirs].sort((a, b) => a[0].localeCompare(b[0]))) {
+        out += `<details><summary><input type="checkbox" class="dir"><span class="dirname">${name}/</span></summary>${render(child)}</details>`;
+      }
+      for (const f of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
+        out += `<label class="file"><input type="checkbox" data-path="${f.path}">${f.name}</label>`;
+      }
+      return out;
+    }
+  }
+
+  el.tree.addEventListener('change', (ev) => {
+    if (ev.target.classList.contains('dir')) {
+      // directory checkbox toggles all descendants
+      const scope = ev.target.closest('details');
+      scope.querySelectorAll('input[type=checkbox]').forEach(cb => { cb.checked = ev.target.checked; });
+    }
+    updateCount();
+  });
+
+  el.filter.addEventListener('input', () => {
+    const q = el.filter.value.trim().toLowerCase();
+    el.tree.querySelectorAll('.file').forEach(f => {
+      const path = $('input', f).dataset.path.toLowerCase();
+      f.classList.toggle('hidden', !!q && !path.includes(q));
+    });
+    // hide dirs with no visible files; open matching dirs
+    el.tree.querySelectorAll('details').forEach(d => {
+      const any = d.querySelector('.file:not(.hidden)');
+      d.classList.toggle('hidden', !!q && !any);
+      if (q && any) d.open = true;
+    });
+  });
+
+  function selectedPaths() {
+    return [...el.tree.querySelectorAll('input[data-path]:checked')].map(cb => cb.dataset.path);
+  }
+
+  function updateCount() {
+    const n = selectedPaths().length;
+    el.count.textContent = state.files.length
+      ? `${n ? n + ' file(s) selected' : 'no files selected — all ' + state.files.length + ' text files will be sent'}`
+      : '';
+  }
+
+  el.repo.addEventListener('change', () => { el.manual.value = ''; loadBranches(); });
+  el.manual.addEventListener('change', loadBranches);
+  el.branch.addEventListener('change', loadFiles);
+
+  return {
+    populateRepos(repos) {
+      el.repo.innerHTML = '<option value="">— pick a repo —</option>' +
+        repos.map(r => `<option value="${r.path}">${r.name}</option>`).join('');
+    },
+    spec() {
+      const globs = el.globs.value.split(',').map(s => s.trim()).filter(Boolean);
+      const include = [...selectedPaths(), ...globs];
+      return {
+        path: currentPath(),
+        ref: el.branch.value || 'HEAD',
+        include: include.length ? include : undefined,
+      };
+    },
+  };
+}
+
+const left = makeSide($('#side-left'));
+const right = makeSide($('#side-right'));
+
+api('/api/repos', {}).then(({ repos }) => {
+  left.populateRepos(repos);
+  right.populateRepos(repos);
+}).catch(e => showError('repo scan failed: ' + e.message));
+
+// ---- Analyze ----
+
+const PHASE_TEXT = {
+  'gather-left': 'Gathering LEFT files…',
+  'gather-right': 'Gathering RIGHT files…',
+  'analyze': 'Analyzing with Claude — this can take a few minutes…',
+};
+
+let reportHtml = '';
+
+function showError(msg) {
+  const e = $('#error');
+  e.textContent = msg;
+  e.classList.add('on');
+}
+
+$('#analyze').addEventListener('click', async () => {
+  $('#error').classList.remove('on');
+  const leftSpec = left.spec();
+  const rightSpec = right.spec();
+  if (!leftSpec.path || !rightSpec.path) return showError('pick a repo on both sides.');
+
+  const btn = $('#analyze');
+  btn.disabled = true;
+  $('#progress').classList.add('on');
+  $('#result').classList.remove('on');
+  $('#phase').textContent = 'Starting…';
+
+  try {
+    const res = await fetch('/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: $('#title').value.trim() || undefined,
+        focus: $('#focus').value.trim() || undefined,
+        left: leftSpec,
+        right: rightSpec,
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+
+    // NDJSON progress stream
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) !== -1) {
+        const line = buf.slice(0, nl);
+        buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        handleEvent(JSON.parse(line));
+      }
+    }
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+    $('#progress').classList.remove('on');
+  }
+});
+
+function handleEvent(ev) {
+  if (ev.phase === 'error') { showError(ev.message); return; }
+  if (ev.phase === 'done') {
+    reportHtml = ev.reportHtml;
+    $('#report-frame').srcdoc = reportHtml;
+    $('#result').classList.add('on');
+    $('#result').scrollIntoView({ behavior: 'smooth' });
+    return;
+  }
+  let text = PHASE_TEXT[ev.phase] || ev.phase;
+  if (ev.phase === 'analyze') text = `Analyzing ${ev.leftCount} + ${ev.rightCount} files with Claude — this can take a few minutes…`;
+  $('#phase').textContent = text;
+}
+
+function reportBlobUrl() {
+  return URL.createObjectURL(new Blob([reportHtml], { type: 'text/html' }));
+}
+$('#open-tab').addEventListener('click', () => { if (reportHtml) window.open(reportBlobUrl()); });
+$('#download').addEventListener('click', () => {
+  if (!reportHtml) return;
+  const a = document.createElement('a');
+  a.href = reportBlobUrl();
+  a.download = 'codecompare-report.html';
+  a.click();
+});
+</script>
+</body>
+</html>

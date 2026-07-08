@@ -25,6 +25,18 @@ npm link      # exposes `codecompare` globally; or run: node src/cli.js
 
 ## Usage
 
+### Web UI
+
+```bash
+npm run web    # then open http://localhost:4477
+```
+
+Local-only server (binds 127.0.0.1). Pick each repo from a dropdown (scanned
+from `~/Documents/GitHub`) or type a path, choose a branch, and optionally check
+specific files in the tree (or add extra include globs). Describe the feature to
+focus on, hit **Analyze**, and the report renders inline with download/open
+buttons. Nothing checked = all text files on that side (size-capped).
+
 ### Config file (recommended)
 
 ```bash

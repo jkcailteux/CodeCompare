@@ -16,7 +16,7 @@ const TEXT_EXT = new Set([
   'json', 'yaml', 'yml', 'toml', 'xml', 'md', 'txt', 'sql', 'proto', 'gradle',
 ]);
 
-function isProbablyText(path) {
+export function isProbablyText(path) {
   const ext = path.split('.').pop().toLowerCase();
   return TEXT_EXT.has(ext);
 }
